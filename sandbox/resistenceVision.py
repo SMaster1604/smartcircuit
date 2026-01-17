@@ -70,7 +70,7 @@ def classify_color_knn(bgr_color):
         if h < 18:
             return "naranja", 3  # Más rojizo
         else:
-            # Amarillo vs Dorado: El dorado es "sucio" (menos S, menos V)
+            # Amarillo vs. Dorado: El dorado es "sucio" (menos S, menos V)
             if s < 100 or v < 100: return "dorado", -1  # Tolerancia
             return "amarillo", 4
 
@@ -198,7 +198,7 @@ def find_bands_locations(crop_img):
     diffs = []
     for x in range(strip_lab.shape[1]):
         col = strip_lab[:, x, :]  # Toda la columna vertical
-        # Distancia Euclidiana promedio de esta columna vs el color cuerpo
+        # Distancia Euclidiana promedio de esta columna vs. el color cuerpo
         dist = np.linalg.norm(col - body_color, axis=1)
         diffs.append(np.mean(dist))
 
@@ -231,7 +231,7 @@ def preprocess_enhance_image(img):
     Aplica una cadena de mejoras para facilitar la detección de bandas:
     1. Filtro Bilateral: Quita ruido manteniendo bordes.
     2. CLAHE: Nivela la iluminación (quita sombras).
-    3. Saturation Boost: Hace que los colores 'exploten' (útil para amarillo vs beige).
+    3. Saturation Boost: Hace que los colores 'exploten' (útil para amarillo vs. beige).
     """
     if img is None: return img
 
