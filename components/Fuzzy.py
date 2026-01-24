@@ -1,82 +1,69 @@
-# --------------------------------
-# Clase Fuzzy (Lógica Borrosa para selección)
-# --------------------------------
+import numpy as np
+import skfuzzy as fuzz
+from skfuzzy import control as ctrl
+
 class Fuzzy:
     def __init__(self):
-        # Definir los límites lingüísticos (puedes ajustarlos)
-        self.error_thresholds = {"bajo": 50, "medio": 200, "alto": 1e6}  # en Ohm
-        self.num_thresholds = {"bajo": 2, "medio": 4, "alto": 10}        # número de resistencias
+        # =============================
+        # Variables lingüísticas
+        # =============================
+        self.error = ctrl.Antecedent(np.arange(0, 1.01, 0.01), 'error')
+        self.cantidad = ctrl.Antecedent(np.arange(1, 11, 1), 'cantidad')
+        self.complejidad = ctrl.Antecedent(np.arange(0, 3.01, 0.01), 'complejidad')
+        self.solucion = ctrl.Consequent(np.arange(0, 10.01, 0.01), 'solucion')
 
-    # --------------------------
-    # Fuzzificar error
-    # --------------------------
-    def fuzzify_error(self, error):
-        if error <= self.error_thresholds["bajo"]:
-            return "bajo"
-        elif error <= self.error_thresholds["medio"]:
-            return "medio"
-        else:
-            return "alto"
+        # =============================
+        # Funciones de pertenencia
+        # =============================
+        self.error['bajo']  = fuzz.trimf(self.error.universe, [0, 0, 0.4])
+        self.error['medio'] = fuzz.trimf(self.error.universe, [0.2, 0.5, 0.8])
+        self.error['alto']  = fuzz.trimf(self.error.universe, [0.6, 1, 1])
 
-    # --------------------------
-    # Fuzzificar número de resistencias
-    # --------------------------
-    def fuzzify_num(self, num):
-        if num <= self.num_thresholds["bajo"]:
-            return "bajo"
-        elif num <= self.num_thresholds["medio"]:
-            return "medio"
-        else:
-            return "alto"
+        self.cantidad['baja']  = fuzz.trimf(self.cantidad.universe, [1, 1, 4])
+        self.cantidad['media'] = fuzz.trimf(self.cantidad.universe, [2, 5, 8])
+        self.cantidad['alta']  = fuzz.trimf(self.cantidad.universe, [6, 10, 10])
 
-    # --------------------------
-    # Reglas de inferencia
-    # --------------------------
-    def apply_rules(self, error_level, num_level):
-        """
-        Devuelve un puntaje difuso: cuanto más bajo, mejor
-        """
-        # Reglas simples:
-        # - Error bajo + número bajo = óptimo (puntaje 0)
-        # - Error bajo + número medio = bueno (puntaje 1)
-        # - Error bajo + número alto = aceptable (puntaje 2)
-        # - Error medio + número bajo = bueno (1)
-        # - Error medio + número medio = aceptable (2)
-        # - Error medio + número alto = malo (3)
-        # - Error alto = malo (3 o 4)
-        rules = {
-            ("bajo", "bajo"): 0,
-            ("bajo", "medio"): 1,
-            ("bajo", "alto"): 2,
-            ("medio", "bajo"): 1,
-            ("medio", "medio"): 2,
-            ("medio", "alto"): 3,
-            ("alto", "bajo"): 3,
-            ("alto", "medio"): 3,
-            ("alto", "alto"): 4
-        }
-        return rules.get((error_level, num_level), 4)
+        self.complejidad['simple']   = fuzz.trimf(self.complejidad.universe, [0, 0, 1.5])
+        self.complejidad['media']    = fuzz.trimf(self.complejidad.universe, [1, 2, 2.8])
+        self.complejidad['compleja'] = fuzz.trapmf(self.complejidad.universe, [2.2, 2.6, 3, 3])
 
-    # --------------------------
-    # Evaluar varias soluciones
-    # --------------------------
-    def evaluate_solutions(self, solutions, errors):
-        """
-        solutions: lista de listas de tuplas [(valor, 'S/P'), ...]
-        errors: lista de errores asociados
-        Devuelve la mejor solución según la lógica difusa
-        """
-        best_score = float('inf')
-        best_solution = None
+        self.solucion['mala']      = fuzz.trimf(self.solucion.universe, [0, 0, 4])
+        self.solucion['aceptable'] = fuzz.trimf(self.solucion.universe, [3, 5, 7])
+        self.solucion['optima']    = fuzz.trimf(self.solucion.universe, [6, 10, 10])
 
-        for sol, err in zip(solutions, errors):
-            num_resistors = len(sol)
-            error_level = self.fuzzify_error(err)
-            num_level = self.fuzzify_num(num_resistors)
-            score = self.apply_rules(error_level, num_level)
-            # Penalizamos si hay empate dando preferencia a menor error
-            if score < best_score or (score==best_score and err<min(errors)):
-                best_score = score
-                best_solution = sol
+        # =============================
+        # Reglas
+        # =============================
+        rules = [
+            ctrl.Rule(self.error['bajo'] & self.cantidad['baja'], self.solucion['optima']),
+            ctrl.Rule(self.error['bajo'] & self.cantidad['media'], self.solucion['optima']),
+            ctrl.Rule(self.error['bajo'] & self.cantidad['alta'], self.solucion['aceptable']),
 
-        return best_solution, best_score
+            ctrl.Rule(self.error['medio'] & self.cantidad['baja'], self.solucion['aceptable']),
+            ctrl.Rule(self.error['medio'] & self.cantidad['media'], self.solucion['aceptable']),
+            ctrl.Rule(self.error['medio'] & self.cantidad['alta'], self.solucion['mala']),
+
+            ctrl.Rule(self.error['alto'], self.solucion['mala']),
+
+            ctrl.Rule(self.complejidad['simple'] & self.error['bajo'], self.solucion['optima']),
+            ctrl.Rule(self.complejidad['media'], self.solucion['aceptable']),
+            ctrl.Rule(self.complejidad['compleja'], self.solucion['mala']),
+        ]
+
+        default_rule = ctrl.Rule(
+            self.error['bajo'] | self.error['medio'] | self.error['alto'],
+            self.solucion['aceptable']
+        )
+
+        self.system = ctrl.ControlSystem(rules + [default_rule])
+
+    # =============================
+    # API pública (una sola función)
+    # =============================
+    def evaluate(self, error, cantidad, complejidad):
+        sim = ctrl.ControlSystemSimulation(self.system)
+        sim.input['error'] = error
+        sim.input['cantidad'] = cantidad
+        sim.input['complejidad'] = complejidad
+        sim.compute()
+        return sim.output['solucion']

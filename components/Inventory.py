@@ -1,6 +1,3 @@
-# --------------------------
-# Inventory.py
-# --------------------------
 from .Resistor import Resistor
 
 class Inventory:
@@ -8,6 +5,10 @@ class Inventory:
         self.resistors = []
 
     def add_resistor(self, r: Resistor):
+        if r.valor == "Error":
+            print("Resistor descartado (valor inválido)")
+            return
+
         self.resistors.append(r)
         print(f"Resistor añadido: {r.valor} {r.bandas}")
 
@@ -19,7 +20,7 @@ class Inventory:
             print(f"{i+1}. {r}")
 
     # --------------------------
-    # Convertir valores a Ohm para cálculos
+    # Convertir valores a Ohm
     # --------------------------
     def get_values_ohm(self):
         def to_ohm(val_str):
@@ -30,4 +31,5 @@ class Inventory:
                 return float(val_str.replace("M","")) * 1e6
             else:
                 return float(val_str)
+
         return [to_ohm(r.valor) for r in self.resistors]
