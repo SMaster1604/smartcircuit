@@ -1,82 +1,112 @@
-# --------------------------------
-# Clase Fuzzy (Lógica Borrosa para selección)
-# --------------------------------
-class Fuzzy:
-    def __init__(self):
-        # Definir los límites lingüísticos (puedes ajustarlos)
-        self.error_thresholds = {"bajo": 50, "medio": 200, "alto": 1e6}  # en Ohm
-        self.num_thresholds = {"bajo": 2, "medio": 4, "alto": 10}        # número de resistencias
+import numpy as np
+import skfuzzy as fuzz
+from skfuzzy import control as ctrl
 
-    # --------------------------
-    # Fuzzificar error
-    # --------------------------
-    def fuzzify_error(self, error):
-        if error <= self.error_thresholds["bajo"]:
-            return "bajo"
-        elif error <= self.error_thresholds["medio"]:
-            return "medio"
-        else:
-            return "alto"
+# ============================================================
+# 1. VARIABLES LINGÜÍSTICAS
+# ============================================================
 
-    # --------------------------
-    # Fuzzificar número de resistencias
-    # --------------------------
-    def fuzzify_num(self, num):
-        if num <= self.num_thresholds["bajo"]:
-            return "bajo"
-        elif num <= self.num_thresholds["medio"]:
-            return "medio"
-        else:
-            return "alto"
+error = ctrl.Antecedent(np.arange(0, 1.01, 0.01), 'error')
+cantidad = ctrl.Antecedent(np.arange(1, 11, 1), 'cantidad')
+complejidad = ctrl.Antecedent(np.arange(0, 3.01, 0.01), 'complejidad')
+solucion = ctrl.Consequent(np.arange(0, 10.01, 0.01), 'solucion')
 
-    # --------------------------
-    # Reglas de inferencia
-    # --------------------------
-    def apply_rules(self, error_level, num_level):
-        """
-        Devuelve un puntaje difuso: cuanto más bajo, mejor
-        """
-        # Reglas simples:
-        # - Error bajo + número bajo = óptimo (puntaje 0)
-        # - Error bajo + número medio = bueno (puntaje 1)
-        # - Error bajo + número alto = aceptable (puntaje 2)
-        # - Error medio + número bajo = bueno (1)
-        # - Error medio + número medio = aceptable (2)
-        # - Error medio + número alto = malo (3)
-        # - Error alto = malo (3 o 4)
-        rules = {
-            ("bajo", "bajo"): 0,
-            ("bajo", "medio"): 1,
-            ("bajo", "alto"): 2,
-            ("medio", "bajo"): 1,
-            ("medio", "medio"): 2,
-            ("medio", "alto"): 3,
-            ("alto", "bajo"): 3,
-            ("alto", "medio"): 3,
-            ("alto", "alto"): 4
-        }
-        return rules.get((error_level, num_level), 4)
+# ============================================================
+# 2. FUNCIONES DE PERTENENCIA (SIN HUECOS)
+# ============================================================
 
-    # --------------------------
-    # Evaluar varias soluciones
-    # --------------------------
-    def evaluate_solutions(self, solutions, errors):
-        """
-        solutions: lista de listas de tuplas [(valor, 'S/P'), ...]
-        errors: lista de errores asociados
-        Devuelve la mejor solución según la lógica difusa
-        """
-        best_score = float('inf')
-        best_solution = None
+# ERROR
+error['bajo']  = fuzz.trimf(error.universe, [0.0, 0.0, 0.4])
+error['medio'] = fuzz.trimf(error.universe, [0.2, 0.5, 0.8])
+error['alto']  = fuzz.trimf(error.universe, [0.6, 1.0, 1.0])
 
-        for sol, err in zip(solutions, errors):
-            num_resistors = len(sol)
-            error_level = self.fuzzify_error(err)
-            num_level = self.fuzzify_num(num_resistors)
-            score = self.apply_rules(error_level, num_level)
-            # Penalizamos si hay empate dando preferencia a menor error
-            if score < best_score or (score==best_score and err<min(errors)):
-                best_score = score
-                best_solution = sol
+# CANTIDAD
+cantidad['baja']  = fuzz.trimf(cantidad.universe, [1, 1, 4])
+cantidad['media'] = fuzz.trimf(cantidad.universe, [2, 5, 8])
+cantidad['alta']  = fuzz.trimf(cantidad.universe, [6, 10, 10])
 
-        return best_solution, best_score
+# COMPLEJIDAD
+complejidad['simple']   = fuzz.trimf(complejidad.universe, [0.0, 0.0, 1.5])
+complejidad['media']    = fuzz.trimf(complejidad.universe, [1.0, 2.0, 2.8])
+complejidad['compleja'] = fuzz.trapmf(complejidad.universe, [2.2, 2.6, 3.0, 3.0])
+
+# SALIDA
+solucion['mala']       = fuzz.trimf(solucion.universe, [0, 0, 4])
+solucion['aceptable']  = fuzz.trimf(solucion.universe, [3, 5, 7])
+solucion['optima']     = fuzz.trimf(solucion.universe, [6, 10, 10])
+
+# ============================================================
+# 3. REGLAS DIFUSAS (COBERTURA TOTAL)
+# ============================================================
+
+reglas = [
+    ctrl.Rule(error['bajo'] & cantidad['baja'], solucion['optima']),
+    ctrl.Rule(error['bajo'] & cantidad['media'], solucion['optima']),
+    ctrl.Rule(error['bajo'] & cantidad['alta'], solucion['aceptable']),
+
+    ctrl.Rule(error['medio'] & cantidad['baja'], solucion['aceptable']),
+    ctrl.Rule(error['medio'] & cantidad['media'], solucion['aceptable']),
+    ctrl.Rule(error['medio'] & cantidad['alta'], solucion['mala']),
+
+    ctrl.Rule(error['alto'], solucion['mala']),
+
+    ctrl.Rule(complejidad['simple'] & error['bajo'], solucion['optima']),
+    ctrl.Rule(complejidad['media'], solucion['aceptable']),
+    ctrl.Rule(complejidad['compleja'], solucion['mala']),
+]
+
+# Regla de respaldo (NUNCA falla)
+regla_default = ctrl.Rule(
+    error['bajo'] | error['medio'] | error['alto'],
+    solucion['aceptable']
+)
+
+sistema_fuzzy = ctrl.ControlSystem(reglas + [regla_default])
+
+# ============================================================
+# 4. FUNCIÓN DE EVALUACIÓN (SEGURA)
+# ============================================================
+
+def evaluar_solucion(error_val, cantidad_val, complejidad_val):
+    sim = ctrl.ControlSystemSimulation(sistema_fuzzy)
+
+    sim.input['error'] = error_val
+    sim.input['cantidad'] = cantidad_val
+    sim.input['complejidad'] = complejidad_val
+
+    sim.compute()
+
+    return sim.output.get('solucion', 0.0)
+
+# ============================================================
+# 5. CLASIFICACIÓN LINGÜÍSTICA
+# ============================================================
+
+def clasificar_solucion(valor):
+    m_mala = fuzz.interp_membership(solucion.universe, solucion['mala'].mf, valor)
+    m_aceptable = fuzz.interp_membership(solucion.universe, solucion['aceptable'].mf, valor)
+    m_optima = fuzz.interp_membership(solucion.universe, solucion['optima'].mf, valor)
+
+    memberships = {
+        "mala": m_mala,
+        "aceptable": m_aceptable,
+        "optima": m_optima
+    }
+
+    return max(memberships, key=memberships.get)
+
+# ============================================================
+# 6. EJEMPLO
+# ============================================================
+
+if __name__ == "__main__":
+    score = evaluar_solucion(
+        error_val=0.70,
+        cantidad_val=3,
+        complejidad_val=2.4
+    )
+
+    etiqueta = clasificar_solucion(score)
+
+    print("Puntuación difusa:", round(score, 2))
+    print("Clasificación lingüística:", etiqueta)
