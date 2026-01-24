@@ -95,18 +95,3 @@ def clasificar_solucion(valor):
 
     return max(memberships, key=memberships.get)
 
-# ============================================================
-# 6. EJEMPLO
-# ============================================================
-
-if __name__ == "__main__":
-    score = evaluar_solucion(
-        error_val=0.70,
-        cantidad_val=3,
-        complejidad_val=2.4
-    )
-
-    etiqueta = clasificar_solucion(score)
-
-    print("Puntuación difusa:", round(score, 2))
-    print("Clasificación lingüística:", etiqueta)

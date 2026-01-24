@@ -1,9 +1,12 @@
-# components/Resistor.py
-class Resistor:
-    def __init__(self, valor, bandas):
-        self.valor = valor
-        self.bandas = bandas
-        self.tolerancia = bandas[-1]
+from dataclasses import dataclass, field
+from typing import List
 
-    def __str__(self):
-        return f"{self.valor} Ω - Bandas: {self.bandas}"
+@dataclass
+class Resistor:
+    id: int
+    value: float          # Ohmios
+    tolerance: float      # %
+    colors: List[str] = field(default_factory=list)
+
+    def __repr__(self):
+        return f"<Resistor ID:{self.id} | {self.value}Ω ±{self.tolerance}%>"
