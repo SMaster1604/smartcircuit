@@ -1,33 +1,36 @@
-# --------------------------
-# Inventory.py
-# --------------------------
-from .Resistor import Resistor
+from typing import List, Dict, Optional
+from models import Resistor
+
 
 class Inventory:
     def __init__(self):
-        self.resistors = []
+        self.components: Dict[int, Resistor] = {}
+        self._id_counter = 0
 
-    def add_resistor(self, r: Resistor):
-        self.resistors.append(r)
-        print(f"Resistor añadido: {r.valor} {r.bandas}")
+    # Eliminamos el argumento 'power' de aquí
+    def add_component(self, value: float, tolerance: float, colors: List[str] = None) -> int:
+        new_id = self._id_counter
 
-    def list_inventory(self):
-        print("----- Inventario de Resistencias -----")
-        if not self.resistors:
-            print("Inventario vacío")
-        for i, r in enumerate(self.resistors):
-            print(f"{i+1}. {r}")
+        new_item = Resistor(
+            id=new_id,
+            value=float(value),
+            tolerance=float(tolerance),
+            colors=colors if colors else []
+            # power eliminado del constructor
+        )
 
-    # --------------------------
-    # Convertir valores a Ohm para cálculos
-    # --------------------------
-    def get_values_ohm(self):
-        def to_ohm(val_str):
-            val_str = val_str.replace("Ω", "").replace(" ", "")
-            if "k" in val_str:
-                return float(val_str.replace("k","")) * 1e3
-            elif "M" in val_str:
-                return float(val_str.replace("M","")) * 1e6
-            else:
-                return float(val_str)
-        return [to_ohm(r.valor) for r in self.resistors]
+        self.components[new_id] = new_item
+        self._id_counter += 1
+
+        return new_id
+
+    # El resto de métodos (remove, get, etc.) siguen igual...
+    def get_component_by_id(self, component_id: int) -> Optional[Resistor]:
+        return self.components.get(component_id)
+
+    def get_all(self) -> List[Resistor]:
+        return list(self.components.values())
+
+    def clear_inventory(self):
+        self.components.clear()
+        self._id_counter = 0
