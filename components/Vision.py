@@ -1,118 +1,299 @@
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.signal import find_peaks
+from sklearn.neighbors import KNeighborsClassifier
 from typing import List, Tuple
 
-import cv2
-import matplotlib.pyplot as plt
-import numpy as np
-from scipy.signal import find_peaks
-
+# Asegúrate de que esta ruta coincida con tu estructura
 from components.Resistor import Resistor
 
 
 class VisionSystem:
     def __init__(self):
-        # Mapeos de colores a valores numéricos
-        self.COLOR_MAP = {
+        # 1. Inicializar y Entrenar el KNN al arrancar
+        self.knn = KNeighborsClassifier(n_neighbors=3)
+        self._train_knn()
+
+        # 2. Mapas de valores (Claves son strings puros)
+        self.COLOR_TO_DIGIT = {
             "negro": 0, "marron": 1, "rojo": 2, "naranja": 3, "amarillo": 4,
             "verde": 5, "azul": 6, "violeta": 7, "gris": 8, "blanco": 9
         }
         self.MULTIPLIER_MAP = {
             "negro": 1, "marron": 10, "rojo": 100, "naranja": 1_000,
             "amarillo": 10_000, "verde": 100_000, "azul": 1_000_000,
-            "violeta": 10_000_000, "gris": 0.01, "gold": 0.1, "dorado": 0.1,
-            "silver": 0.01, "plateado": 0.01
+            "violeta": 10_000_000, "gris": 0.01, "dorado": 0.1, "plateado": 0.01
         }
         self.TOLERANCE_MAP = {
-            "marron": 1, "rojo": 2, "verde": 0.5, "azul": 0.25,
-            "violeta": 0.1, "gris": 0.05, "dorado": 5, "plateado": 10
+            "marron": 1.0, "rojo": 2.0, "verde": 0.5, "azul": 0.25,
+            "violeta": 0.1, "gris": 0.05, "dorado": 5.0, "plateado": 10.0
         }
 
+    def _train_knn(self):
+        """Entrena el modelo con muestras de color reales (BGR)."""
+        training_data = {
+            "negro": [[20, 20, 20], [40, 40, 40], [10, 10, 10], [60, 60, 60]],
+            "marron": [[30, 40, 70], [40, 60, 100], [50, 70, 120], [20, 30, 60]],
+            "rojo": [[40, 40, 180], [60, 60, 220], [30, 30, 150], [80, 80, 200]],
+            "naranja": [[20, 100, 230], [50, 130, 240], [0, 80, 200]],
+            "amarillo": [[80, 220, 220], [100, 240, 240], [50, 200, 200]],
+            "verde": [[60, 160, 60], [80, 200, 80], [40, 120, 40]],
+            "azul": [[180, 80, 40], [220, 100, 60], [150, 50, 20]],
+            "violeta": [[120, 40, 90], [140, 50, 100], [100, 30, 80]],
+            "gris": [[128, 128, 128], [150, 150, 150], [100, 100, 100]],
+            "blanco": [[230, 230, 230], [255, 255, 255], [200, 200, 200]],
+            "dorado": [[30, 120, 160], [40, 140, 180], [20, 100, 140]],
+            "plateado": [[180, 180, 180], [160, 160, 160]]
+        }
+        X, y = [], []
+        for label, colors in training_data.items():
+            for color in colors:
+                X.append(color)
+                # Forzamos string aquí también por seguridad
+                y.append(str(label))
+        self.knn.fit(X, y)
+
+    # ==========================================
+    # METODO PRINCIPAL
+    # ==========================================
     def process_image(self, image_path: str, debug_mode: bool = False) -> Resistor:
-        """
-        Método Principal: Recibe ruta de imagen, devuelve Objeto Resistor.
-        Lanza Exception si falla la detección.
-        """
         original_img = cv2.imread(image_path)
         if original_img is None:
-            raise FileNotFoundError(f"No se pudo cargar la imagen en: {image_path}")
+            raise FileNotFoundError(f"No se pudo cargar la imagen: {image_path}")
 
-        # 1. Geometría y Recorte
-        crop_img, angle, debug_imgs = self._extract_resistor_image(original_img)
+        # 1. Preprocesamiento, Mejora y Recorte Geométrico
+        try:
+            crop_img, debug_imgs = self._extract_resistor_image(original_img)
+        except ValueError as e:
+            raise ValueError(f"Error en geometría: {e}")
 
-        # Validación: Si crop_img es None o está vacío
-        if crop_img is None or crop_img.size == 0:
-            raise ValueError("No se detectó ninguna resistencia clara en la imagen.")
+        if crop_img is None or crop_img.shape[1] < 10:
+            raise ValueError("No se pudo detectar una resistencia clara.")
 
-        # 2. Mejora de imagen para lectura de color
-        enhanced_img = self._preprocess_enhance_image(crop_img)
-        debug_imgs['enhanced'] = enhanced_img
+        # 2. Detección de Bandas (Con filtro anti-ruido y ordenamiento)
+        peaks, profile = self._find_bands_locations(crop_img)
+        if len(peaks) < 3:
+            raise ValueError(f"Se detectaron muy pocas bandas ({len(peaks)}).")
 
-        # 3. Escaneo de Bandas (Usando imagen natural crop_img para leer diferencias de beige)
-        x_peaks, profile = self._find_bands_locations(crop_img)
-
-        if len(x_peaks) < 3:
-            raise ValueError(f"Se detectaron muy pocas bandas ({len(x_peaks)}). Se requieren al menos 3.")
-
-        # 4. Clasificación de Color
+        # 3. Clasificación de Color (KNN + Heurísticas)
         detected_colors = []
         h_crop, w_crop = crop_img.shape[:2]
+        out_img = crop_img.copy() if debug_mode else None
 
-        for i, x in enumerate(x_peaks):
-            roi_width = int(w_crop * 0.04)
-            x1, x2 = max(0, int(x - roi_width)), min(w_crop, int(x + roi_width))
+        for x in peaks:
+            # ROI de 6px alrededor del pico
+            x_start = max(0, int(x - 3))
+            x_end = min(w_crop, int(x + 3))
+            roi = crop_img[int(h_crop * 0.25):int(h_crop * 0.75), x_start:x_end]
 
-            # Leemos el color de la imagen REALZADA (enhanced)
-            roi_enhanced = enhanced_img[int(h_crop * 0.25):int(h_crop * 0.75), x1:x2]
-            color_bgr = self._get_dominant_color_kmeans(roi_enhanced)
+            # Obtener color dominante
+            color_bgr = self._get_dominant_color_kmeans(roi)
 
-            # Clasificamos
-            color_name, _ = self._classify_color_knn(color_bgr)
+            # PREDICCIÓN KNN (AQUÍ ESTÁ LA SOLUCIÓN DEL NP.STR_)
+            prediction = self.knn.predict([color_bgr])[0]
+            label = str(prediction)  # <--- CASTING A STRING PYTHON PURO
 
-            # Lógica contexto (última banda suele ser tolerancia)
-            if i == len(x_peaks) - 1:
-                if color_name == "amarillo": color_name = "dorado"
-                if color_name in ["blanco", "gris"]: color_name = "plateado"
+            # CORRECCIONES EXPERTAS (Fixes comunes)
+            label = self._disambiguate_silver_gold(color_bgr, label)
+            label = self._disambiguate_brown_violet(color_bgr, label)
+            label = self._disambiguate_yellow_gold(color_bgr, label)
 
-            detected_colors.append(color_name)
+            detected_colors.append(label)
 
-        # 5. Calcular Valores Numéricos
-        ohms, tolerance = self._calculate_values(detected_colors)
+        # 4. Cálculo final
+        final_colors = self._correct_impossible_colors(detected_colors)
+        ohms, tolerance = self._calculate_resistor_values(final_colors)
 
-        # 6. Debug Opcional (Muestra gráficas si se pide)
+        # 5. Debug
         if debug_mode:
-            self._show_debug_plot(original_img, crop_img, enhanced_img, profile, x_peaks, detected_colors, ohms)
+            self._show_debug_plot(out_img, profile, peaks, ohms, tolerance, final_colors)
 
-        # 7. Retornar Objeto Resistor (ID temporal -1)
         return Resistor(
             id=-1,
             value=ohms,
             tolerance=tolerance,
-            colors=detected_colors
+            colors=final_colors
         )
 
     # ==========================================
-    # MÉTODOS INTERNOS (Lógica de Visión)
+    # LÓGICA DE PROCESAMIENTO DE IMAGEN
     # ==========================================
+    def _extract_resistor_image(self, img):
+        debug_imgs = {}
 
-    def _calculate_values(self, bands: List[str]) -> Tuple[float, float]:
+        # A. Balance de Blancos y Gamma
+        img_wb = self._apply_white_balance(img)
+        img_corr = self._adjust_gamma(img_wb, gamma=1.2)
+        debug_imgs['corrected'] = img_corr
+
+        # B. Máscara HSV
+        hsv = cv2.cvtColor(img_corr, cv2.COLOR_BGR2HSV)
+        mask = cv2.inRange(hsv, np.array([0, 10, 50]), np.array([180, 255, 255]))
+        kernel = np.ones((7, 7), np.uint8)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not contours: return None, debug_imgs
+
+        c = max(contours, key=cv2.contourArea)
+        rect = cv2.minAreaRect(c)
+        (center), (w, h), angle = rect
+
+        # C. Forzar horizontalidad
+        if w < h:
+            angle += 90
+            w, h = h, w
+
+        img_rotated = self._rotate_image(img_corr, angle)
+        mask_rotated = self._rotate_image(mask, angle)
+
+        # D. Recorte fino
+        final_crop = self._crop_leads_by_thickness(img_rotated, mask_rotated)
+
+        return final_crop, debug_imgs
+
+    def _find_bands_locations(self, crop_img):
+        if crop_img is None: return [], []
+        h, w = crop_img.shape[:2]
+
+        strip = crop_img[int(h * 0.3):int(h * 0.7), :]
+        strip_lab = cv2.cvtColor(strip, cv2.COLOR_BGR2LAB)
+        body_color = np.median(strip_lab.reshape(-1, 3), axis=0)
+
+        diffs = []
+        for x in range(strip_lab.shape[1]):
+            col = strip_lab[:, x, :]
+            dist = np.linalg.norm(col - body_color, axis=1)
+            diffs.append(np.mean(dist))
+
+        profile = np.array(diffs)
+        profile = cv2.GaussianBlur(profile.reshape(1, -1), (9, 9), 0)[0]
+
+        mi, ma = np.min(profile), np.max(profile)
+        if ma - mi > 0:
+            profile_norm = (profile - mi) / (ma - mi) * 255
+        else:
+            profile_norm = profile
+
+        peaks, properties = find_peaks(profile_norm, distance=w / 15, prominence=15)
+
+        # --- FILTRO ANTI-RUIDO ---
+        if len(peaks) > 4:
+            prominences = properties["prominences"]
+            top_indices = np.argsort(prominences)[-4:]
+            peaks = np.sort(peaks[top_indices])
+        else:
+            peaks = np.sort(peaks)  # Asegurar orden Izq->Der
+
+        return peaks, profile_norm
+
+    # ==========================================
+    # CÁLCULOS Y CORRECCIONES
+    # ==========================================
+    def _calculate_resistor_values(self, bands: List[str]) -> Tuple[float, float]:
         if len(bands) < 3: return 0.0, 0.0
 
-        # Invertir si empieza por dorado/plateado (lectura al revés)
-        if bands[0] in ["dorado", "plateado"] and bands[-1] not in ["dorado", "plateado"]:
-            bands = bands[::-1]
-
         try:
-            digit1 = self.COLOR_MAP.get(bands[0], 0)
-            digit2 = self.COLOR_MAP.get(bands[1], 0)
-            multiplier_color = bands[2]
-            tolerance_color = bands[3] if len(bands) > 3 else "dorado"  # Default 5%
+            # Tolerancia por defecto
+            tolerance = 20.0
 
-            multiplier = self.MULTIPLIER_MAP.get(multiplier_color, 1)
-            tolerance = self.TOLERANCE_MAP.get(tolerance_color, 20)  # Default 20%
+            # Copia de trabajo para no modificar la original
+            working_bands = list(bands)
 
-            val = ((digit1 * 10) + digit2) * multiplier
-            return float(val), float(tolerance)
-        except Exception:
+            # Lógica estándar de 4 bandas
+            # La última suele ser tolerancia si está en el mapa de tolerancias
+            if len(working_bands) >= 4:
+                if working_bands[-1] in self.TOLERANCE_MAP:
+                    tolerance = self.TOLERANCE_MAP.get(working_bands[-1], 20.0)
+                    working_bands.pop()  # Quitamos la banda de tolerancia
+
+            # Si después de quitar la tolerancia nos quedan menos de 2 bandas, algo va mal
+            if len(working_bands) < 2: return 0.0, 0.0
+
+            # Extracción de valores (Usando .get con default 0 y 1.0)
+            digit1 = self.COLOR_TO_DIGIT.get(working_bands[0], 0)
+            digit2 = self.COLOR_TO_DIGIT.get(working_bands[1], 0)
+
+            # Si queda una tercera banda, es el multiplicador
+            multiplier = 1.0
+            if len(working_bands) >= 3:
+                mult_color = working_bands[2]
+                multiplier = self.MULTIPLIER_MAP.get(mult_color, 1.0)
+
+            value_ohms = ((digit1 * 10) + digit2) * multiplier
+            return float(value_ohms), float(tolerance)
+
+        except Exception as e:
+            print(f"Error cálculo: {e}")
             return 0.0, 0.0
+
+    def _correct_impossible_colors(self, bands: List[str]) -> List[str]:
+        if not bands: return bands
+        # Si empieza por metal, girar
+        if bands[0] in ["dorado", "plateado"] and bands[-1] not in ["dorado", "plateado"]:
+            return bands[::-1]
+        # Si empieza por dorado (error común), girar
+        if bands[0] == "dorado":
+            if len(bands) > 1 and bands[1] not in ["dorado", "plateado"]:
+                return bands[::-1]
+            bands[0] = "amarillo"  # Fix heurístico
+        return bands
+
+    # ==========================================
+    # HEURÍSTICAS DE COLOR (FIXES)
+    # ==========================================
+    def _disambiguate_silver_gold(self, bgr, label):
+        if label not in ["plateado", "gris", "blanco"]: return label
+        hsv = cv2.cvtColor(np.array([[bgr]], dtype=np.uint8), cv2.COLOR_BGR2HSV)[0][0]
+        if hsv[1] > 40: return "dorado"
+        return label
+
+    def _disambiguate_brown_violet(self, bgr, label):
+        if label not in ["marron", "violeta", "negro"]: return label
+        hsv = cv2.cvtColor(np.array([[bgr]], dtype=np.uint8), cv2.COLOR_BGR2HSV)[0][0]
+        h, s, v = hsv
+        if v < 50:  # Muy oscuro
+            b, g, r = bgr
+            if int(b) > int(g) + 10: return "violeta"
+            return "negro" if label == "negro" else "marron"
+        return label
+
+    def _disambiguate_yellow_gold(self, bgr, label):
+        if label != "amarillo": return label
+        b, g, r = bgr
+        pixel = np.array([[bgr]], dtype=np.uint8)
+        h, s, v = cv2.cvtColor(pixel, cv2.COLOR_BGR2HSV)[0][0]
+        if v < 180: return "dorado"
+        if int(r) - int(g) > 40: return "dorado"
+        return "amarillo"
+
+    def _get_dominant_color_kmeans(self, roi):
+        if roi.size == 0: return np.array([0, 0, 0], dtype=np.uint8)
+        h = roi.shape[0]
+        center_roi = roi[int(h * 0.35):int(h * 0.65), :]
+        if center_roi.size == 0: center_roi = roi
+
+        data = center_roi.reshape((-1, 3)).astype(np.float32)
+        dominant = np.median(data, axis=0).astype(np.uint8)
+        return dominant
+
+    # ==========================================
+    # UTILIDADES
+    # ==========================================
+    def _apply_white_balance(self, img):
+        result = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
+        avg_a = np.average(result[:, :, 1])
+        avg_b = np.average(result[:, :, 2])
+        result[:, :, 1] = result[:, :, 1] - ((avg_a - 128) * (result[:, :, 0] / 255.0) * 1.1)
+        result[:, :, 2] = result[:, :, 2] - ((avg_b - 128) * (result[:, :, 0] / 255.0) * 1.1)
+        return cv2.cvtColor(result, cv2.COLOR_LAB2BGR)
+
+    def _adjust_gamma(self, image, gamma=1.0):
+        invGamma = 1.0 / gamma
+        table = np.array([((i / 255.0) ** invGamma) * 255 for i in np.arange(0, 256)]).astype("uint8")
+        return cv2.LUT(image, table)
 
     def _rotate_image(self, image, angle):
         image_center = tuple(np.array(image.shape[1::-1]) / 2)
@@ -125,148 +306,39 @@ class VisionSystem:
         rot_mat[1, 2] += bound_h / 2 - image_center[1]
         return cv2.warpAffine(image, rot_mat, (bound_w, bound_h), flags=cv2.INTER_LINEAR)
 
-    def _get_dominant_color_kmeans(self, roi):
-        if roi.size == 0: return np.array([0, 0, 0], dtype=np.uint8)
-        data = roi.reshape((-1, 3))
-        data = np.float32(data)
-        criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 10, 1.0)
-        try:
-            k = 2
-            ret, label, centers = cv2.kmeans(data, k, None, criteria, 10, cv2.KMEANS_RANDOM_CENTERS)
-            brightness = [np.sum(c) for c in centers]
-            darker_index = np.argmin(brightness)
-            return np.uint8(centers[darker_index])
-        except:
-            return np.mean(data, axis=0).astype(np.uint8)
+    def _crop_leads_by_thickness(self, img_rot, mask_rot):
+        h, w = mask_rot.shape
+        vertical_profile = np.sum(mask_rot, axis=0) / 255
+        max_height = np.max(vertical_profile)
+        threshold = max_height * 0.50
 
-    def _classify_color_knn(self, bgr_color):
-        hsv = cv2.cvtColor(np.array([[bgr_color]]), cv2.COLOR_BGR2HSV)[0][0]
-        h, s, v = int(hsv[0]), int(hsv[1]), int(hsv[2])
+        indices = np.where(vertical_profile > threshold)[0]
+        if len(indices) == 0: return img_rot
 
-        if s < 40:
-            if v < 80: return "negro", 0
-            if v > 180: return "blanco", 9
-            return "gris", 8
-        if v < 60: return "negro", 0
+        x_start, x_end = indices[0], indices[-1]
+        shrink_px = int((x_end - x_start) * 0.05)
+        x_start = min(w, x_start + shrink_px)
+        x_end = max(0, x_end - shrink_px)
 
-        if (0 <= h < 10) or (170 <= h <= 180):
-            if v < 150: return "marron", 1
-            return "rojo", 2
-        if 10 <= h < 35:
-            if h < 18:
-                return "naranja", 3
-            else:
-                if s < 100 or v < 100: return "dorado", -1
-                return "amarillo", 4
-        if 35 <= h < 85: return "verde", 5
-        if 85 <= h < 130: return "azul", 6
-        if 130 <= h < 165: return "violeta", 7
-        if 165 <= h < 170: return "violeta", 7
-        return "desconocido", -1
+        contours, _ = cv2.findContours(mask_rot, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        y, h_rect = 0, h
+        if contours:
+            c = max(contours, key=cv2.contourArea)
+            _, y_r, _, h_r = cv2.boundingRect(c)
+            y, h_rect = y_r, h_r
 
-    def _extract_resistor_image(self, img):
-        debug_images = {}
-        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-        lower_beige = np.array([5, 30, 80])
-        upper_beige = np.array([40, 180, 255])
-        mask = cv2.inRange(hsv, lower_beige, upper_beige)
+        if x_end <= x_start: return img_rot
+        return img_rot[y:y + h_rect, x_start:x_end]
 
-        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        if not contours: return None, 0, {}
-
-        all_points = np.vstack(contours)
-        rect = cv2.minAreaRect(all_points)
-        (center), (w, h), angle = rect
-        if w < h: angle += 90
-
-        img_rotated = self._rotate_image(img, angle)
-
-        # Hull sobre rotada
-        hsv_rot = cv2.cvtColor(img_rotated, cv2.COLOR_BGR2HSV)
-        mask_rot = cv2.inRange(hsv_rot, lower_beige, upper_beige)
-        kernel = np.ones((5, 5), np.uint8)
-        mask_rot = cv2.morphologyEx(mask_rot, cv2.MORPH_CLOSE, kernel)
-
-        contours_rot, _ = cv2.findContours(mask_rot, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        if not contours_rot: return img_rotated, angle, {}
-
-        all_points_rot = np.vstack(contours_rot)
-        hull = cv2.convexHull(all_points_rot)
-        x, y, w_rect, h_rect = cv2.boundingRect(hull)
-        margin = 2
-        final_crop = img_rotated[y + margin: y + h_rect - margin, x + margin: x + w_rect - margin]
-
-        return final_crop, angle, debug_images
-
-    def _find_bands_locations(self, crop_img):
-        if crop_img is None or crop_img.size == 0: return [], []
-        h, w = crop_img.shape[:2]
-        y_start, y_end = int(h * 0.3), int(h * 0.7)
-        strip = crop_img[y_start:y_end, int(w * 0.1):int(w * 0.9)]
-
-        strip_lab = cv2.cvtColor(strip, cv2.COLOR_BGR2LAB)
-        L_med = np.median(strip_lab[:, :, 0])
-        A_med = np.median(strip_lab[:, :, 1])
-        B_med = np.median(strip_lab[:, :, 2])
-        body_color = np.array([L_med, A_med, B_med])
-
-        diffs = []
-        for x in range(strip_lab.shape[1]):
-            col = strip_lab[:, x, :]
-            dist = np.linalg.norm(col - body_color, axis=1)
-            diffs.append(np.mean(dist))
-
-        profile = np.array(diffs)
-        profile = cv2.GaussianBlur(profile.reshape(1, -1), (5, 5), 0)[0]
-
-        if np.max(profile) - np.min(profile) == 0: return [], profile
-        profile_norm = (profile - np.min(profile)) / (np.max(profile) - np.min(profile)) * 255
-
-        peaks, _ = find_peaks(profile_norm, distance=w / 14, prominence=20)
-        peaks = peaks + int(w * 0.1)  # Ajuste offset
-        return peaks, profile_norm
-
-    def _preprocess_enhance_image(self, img):
-        filtered = cv2.bilateralFilter(img, 9, 75, 75)
-        lab = cv2.cvtColor(filtered, cv2.COLOR_BGR2LAB)
-        l, a, b = cv2.split(lab)
-        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
-        cl = clahe.apply(l)
-        limg = cv2.merge((cl, a, b))
-        enhanced_light = cv2.cvtColor(limg, cv2.COLOR_LAB2BGR)
-        hsv = cv2.cvtColor(enhanced_light, cv2.COLOR_BGR2HSV)
-        h, s, v = cv2.split(hsv)
-        s = s.astype(np.float32) * 1.5
-        s = np.clip(s, 0, 255).astype(np.uint8)
-        final_hsv = cv2.merge((h, s, v))
-        return cv2.cvtColor(final_hsv, cv2.COLOR_HSV2BGR)
-
-    def _show_debug_plot(self, original, crop, enhanced, profile, peaks, colors, ohms):
-        plt.figure(figsize=(12, 6))
-
-        # 1. Original
-        plt.subplot(2, 2, 1)
-        plt.imshow(cv2.cvtColor(original, cv2.COLOR_BGR2RGB))
-        plt.title("Original")
-        plt.axis('off')
-
-        # 2. Enhanced (Color)
-        plt.subplot(2, 2, 2)
-        plt.imshow(cv2.cvtColor(enhanced, cv2.COLOR_BGR2RGB))
-        plt.title("Enhanced (Color)")
-        plt.axis('off')
-
-        # 3. Escáner
-        ax_graph = plt.subplot(2, 2, 3)
-        ax_graph.plot(profile, color='k')
-        ax_graph.plot(peaks, profile[peaks], "rx")
-        ax_graph.set_title("Picos Detectados")
-
-        # 4. Resultado Final
-        plt.subplot(2, 2, 4)
-        plt.imshow(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
-        plt.title(f"Resultado: {ohms} Ohms\n{colors}", color='blue', fontweight='bold')
-        plt.axis('off')
-
+    def _show_debug_plot(self, out_img, profile, peaks, ohms, tolerance, colors):
+        plt.figure(figsize=(10, 8))
+        plt.subplot(2, 1, 1)
+        plt.imshow(cv2.cvtColor(out_img, cv2.COLOR_BGR2RGB))
+        plt.title(f"Val: {ohms} Ohms ±{tolerance}% | Colores: {colors}")
+        plt.axis("off")
+        plt.subplot(2, 1, 2)
+        plt.plot(profile)
+        plt.plot(peaks, profile[peaks], "x", color='red')
+        plt.title("Perfil de color y Picos detectados")
         plt.tight_layout()
         plt.show()

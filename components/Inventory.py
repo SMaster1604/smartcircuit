@@ -17,7 +17,6 @@ class Inventory:
             value=float(value),
             tolerance=float(tolerance),
             colors=colors if colors else []
-            # power eliminado según tu modelo
         )
 
         self.components[new_id] = new_item
