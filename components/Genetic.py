@@ -1,5 +1,5 @@
-import random
 import copy
+import random
 
 
 class GeneticOptimizer:
@@ -8,7 +8,7 @@ class GeneticOptimizer:
         self.target = float(target_ohm)
 
         # Configuración
-        self.pop_size = 50
+        self.pop_size = 100
         self.mutation_rate = 0.2
         self.max_generations = 60
 

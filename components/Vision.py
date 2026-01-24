@@ -1,8 +1,10 @@
-import cv2
-import numpy as np
-import matplotlib.pyplot as plt
-from scipy.signal import find_peaks
 from typing import List, Tuple
+
+import cv2
+import matplotlib.pyplot as plt
+import numpy as np
+from scipy.signal import find_peaks
+
 from components.Resistor import Resistor
 
 

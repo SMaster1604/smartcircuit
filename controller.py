@@ -1,10 +1,11 @@
 import os
+
+from components.Fuzzy import evaluar_solucion, clasificar_solucion
+from components.Genetic import GeneticOptimizer
+from components.Inventory import Inventory
 # Imports corregidos según tu estructura de carpetas
 from components.Resistor import Resistor
 from components.Vision import VisionSystem
-from components.Inventory import Inventory
-from components.Genetic import GeneticOptimizer
-from components.Fuzzy import evaluar_solucion, clasificar_solucion
 
 
 # --- CLASE DE ESTILOS Y COLORES ---

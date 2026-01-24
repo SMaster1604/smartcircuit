@@ -1,9 +1,10 @@
+from typing import List, Tuple
+
 import cv2
-import numpy as np
 import matplotlib.pyplot as plt
-from scipy.signal import find_peaks
-from typing import List, Tuple, Optional
+import numpy as np
 from models import Resistor  # Asegúrate de que models.py existe en la raíz
+from scipy.signal import find_peaks
 
 
 class VisionSystem:

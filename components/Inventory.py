@@ -1,4 +1,5 @@
 from typing import List, Dict, Optional
+
 from components.Resistor import Resistor  # Asegúrate que la ruta de import es correcta
 
 

@@ -6,77 +6,73 @@ from skfuzzy import control as ctrl
 # 1. VARIABLES LINGÜÍSTICAS
 # ============================================================
 
-error = ctrl.Antecedent(np.arange(0, 1.01, 0.01), 'error')
+error = ctrl.Antecedent(np.arange(0, 0.51, 0.01), 'error')
 cantidad = ctrl.Antecedent(np.arange(1, 11, 1), 'cantidad')
 complejidad = ctrl.Antecedent(np.arange(0, 3.01, 0.01), 'complejidad')
 solucion = ctrl.Consequent(np.arange(0, 10.01, 0.01), 'solucion')
 
 # ============================================================
-# 2. FUNCIONES DE PERTENENCIA (SIN HUECOS)
+# 2. FUNCIONES DE PERTENENCIA
 # ============================================================
 
 # ERROR
-error['bajo']  = fuzz.trimf(error.universe, [0.0, 0.0, 0.4])
-error['medio'] = fuzz.trimf(error.universe, [0.2, 0.5, 0.8])
-error['alto']  = fuzz.trimf(error.universe, [0.6, 1.0, 1.0])
+error['bajo'] = fuzz.trapmf(error.universe, [0.0, 0.0, 0.01, 0.03])
+error['medio'] = fuzz.trimf(error.universe, [0.02, 0.06, 0.15])
+error['alto'] = fuzz.trapmf(error.universe, [0.10, 0.20, 0.50, 0.50])
 
 # CANTIDAD
-cantidad['baja']  = fuzz.trimf(cantidad.universe, [1, 1, 4])
-cantidad['media'] = fuzz.trimf(cantidad.universe, [2, 5, 8])
-cantidad['alta']  = fuzz.trimf(cantidad.universe, [6, 10, 10])
+cantidad['baja'] = fuzz.trapmf(cantidad.universe, [1, 1, 3, 4.5])
+cantidad['media'] = fuzz.trimf(cantidad.universe, [3.5, 6, 8])
+cantidad['alta'] = fuzz.trapmf(cantidad.universe, [6, 8, 10, 10])
 
 # COMPLEJIDAD
-complejidad['simple']   = fuzz.trimf(complejidad.universe, [0.0, 0.0, 1.5])
-complejidad['media']    = fuzz.trimf(complejidad.universe, [1.0, 2.0, 2.8])
-complejidad['compleja'] = fuzz.trapmf(complejidad.universe, [2.2, 2.6, 3.0, 3.0])
+complejidad['simple'] = fuzz.trapmf(complejidad.universe, [0.0, 0.0, 1.2, 1.8])
+complejidad['media'] = fuzz.trimf(complejidad.universe, [1.5, 2.0, 2.5])
+complejidad['compleja'] = fuzz.trapmf(complejidad.universe, [2.2, 2.8, 3.0, 3.0])
 
 # SALIDA
-solucion['mala']       = fuzz.trimf(solucion.universe, [0, 0, 4])
-solucion['aceptable']  = fuzz.trimf(solucion.universe, [3, 5, 7])
-solucion['optima']     = fuzz.trimf(solucion.universe, [6, 10, 10])
+solucion['mala'] = fuzz.trapmf(solucion.universe, [0, 0, 3, 5])
+solucion['aceptable'] = fuzz.trimf(solucion.universe, [4, 6, 8])
+solucion['optima'] = fuzz.trapmf(solucion.universe, [7, 8.5, 10, 10])
 
 # ============================================================
-# 3. REGLAS DIFUSAS (COBERTURA TOTAL)
+# 3. REGLAS DIFUSAS
 # ============================================================
 
 reglas = [
     ctrl.Rule(error['bajo'] & cantidad['baja'], solucion['optima']),
-    ctrl.Rule(error['bajo'] & cantidad['media'], solucion['optima']),
-    ctrl.Rule(error['bajo'] & cantidad['alta'], solucion['aceptable']),
+    ctrl.Rule(error['bajo'] & complejidad['simple'], solucion['optima']),
 
+    ctrl.Rule(error['bajo'] & cantidad['alta'], solucion['aceptable']),
     ctrl.Rule(error['medio'] & cantidad['baja'], solucion['aceptable']),
-    ctrl.Rule(error['medio'] & cantidad['media'], solucion['aceptable']),
-    ctrl.Rule(error['medio'] & cantidad['alta'], solucion['mala']),
 
     ctrl.Rule(error['alto'], solucion['mala']),
-
-    ctrl.Rule(complejidad['simple'] & error['bajo'], solucion['optima']),
-    ctrl.Rule(complejidad['media'], solucion['aceptable']),
-    ctrl.Rule(complejidad['compleja'], solucion['mala']),
+    ctrl.Rule(error['medio'] & complejidad['compleja'], solucion['mala']),
+    ctrl.Rule(error['medio'] & cantidad['alta'], solucion['mala']),
 ]
 
-# Regla de respaldo (NUNCA falla)
-regla_default = ctrl.Rule(
-    error['bajo'] | error['medio'] | error['alto'],
-    solucion['aceptable']
-)
-
-sistema_fuzzy = ctrl.ControlSystem(reglas + [regla_default])
+sistema_fuzzy = ctrl.ControlSystem(reglas)
 
 # ============================================================
-# 4. FUNCIÓN DE EVALUACIÓN (SEGURA)
+# 4. FUNCIÓN DE EVALUACIÓN
 # ============================================================
 
 def evaluar_solucion(error_val, cantidad_val, complejidad_val):
+    e_val = min(0.5, max(0.0, error_val))
+    c_val = min(10, max(1, cantidad_val))
+    k_val = min(3.0, max(0.0, complejidad_val))
+
     sim = ctrl.ControlSystemSimulation(sistema_fuzzy)
 
-    sim.input['error'] = error_val
-    sim.input['cantidad'] = cantidad_val
-    sim.input['complejidad'] = complejidad_val
+    sim.input['error'] = e_val
+    sim.input['cantidad'] = c_val
+    sim.input['complejidad'] = k_val
 
-    sim.compute()
-
-    return sim.output.get('solucion', 0.0)
+    try:
+        sim.compute()
+        return sim.output.get('solucion', 0.0)
+    except:
+        return 0.0
 
 # ============================================================
 # 5. CLASIFICACIÓN LINGÜÍSTICA
@@ -94,4 +90,3 @@ def clasificar_solucion(valor):
     }
 
     return max(memberships, key=memberships.get)
-
