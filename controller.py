@@ -251,7 +251,7 @@ class SystemController:
         ranked_solutions.sort(key=lambda x: x['score'], reverse=True)
 
         print("\n" + f"{C.GREEN}" + "=" * 60)
-        print(f" MEJORES SOLUCIONES PARA {target_ohms} Ω (Top 3)")
+        print(f" MEJORES SOLUCIONES PARA {target_ohms} Ω")
         print("=" * 60 + f"{C.RESET}")
 
         for i, sol in enumerate(ranked_solutions[:3]):
