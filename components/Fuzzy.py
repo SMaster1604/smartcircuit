@@ -53,6 +53,7 @@ reglas = [
 
 sistema_fuzzy = ctrl.ControlSystem(reglas)
 
+
 # ============================================================
 # 4. FUNCIÓN DE EVALUACIÓN
 # ============================================================
@@ -73,6 +74,7 @@ def evaluar_solucion(error_val, cantidad_val, complejidad_val):
         return sim.output.get('solucion', 0.0)
     except:
         return 0.0
+
 
 # ============================================================
 # 5. CLASIFICACIÓN LINGÜÍSTICA

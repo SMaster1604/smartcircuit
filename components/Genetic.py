@@ -3,6 +3,9 @@ import random
 
 
 class GeneticOptimizer:
+    # ============================================================
+    # 1. CONFIGURACIÓN E INICIALIZACIÓN
+    # ============================================================
     def __init__(self, inventory_instance, target_ohm):
         self.inventory = inventory_instance
         self.target = float(target_ohm)
@@ -14,8 +17,10 @@ class GeneticOptimizer:
 
         self.all_ids = self.inventory.get_all_ids()
 
+    # ============================================================
+    # 2. EVALUACIÓN Y FITNESS
+    # ============================================================
     def _calculate_ohm(self, chromosome):
-        """Calcula el valor óhmico total del circuito."""
         total_resistance = 0.0
         for block in chromosome:
             if not block: continue
@@ -30,32 +35,20 @@ class GeneticOptimizer:
         return total_resistance
 
     def _calculate_complexity(self, chromosome):
-        """
-        Calcula un índice de complejidad para tu Fuzzy (0.0 a 3.0).
-        Criterio:
-        - Base: 1.0
-        - Penalización por cada bloque paralelo: +0.4
-        - Penalización leve por cantidad total: +0.1
-        """
         complexity = 1.0
         resistor_count = sum(len(b) for b in chromosome)
 
-        # Más componentes = más complejo
         complexity += (resistor_count * 0.1)
 
-        # Paralelos son más difíciles de montar que series
         for block in chromosome:
             if len(block) > 1:
                 complexity += 0.4
 
-        # Clampear a max 3.0 (límite de tu variable fuzzy)
         return min(3.0, complexity)
 
     def _fitness(self, chromosome):
-        """Fitness matemático puro (Precisión)."""
         if not chromosome: return 0.0
 
-        # Restricción física: No repetir IDs
         flat_ids = [rid for block in chromosome for rid in block]
         if len(flat_ids) != len(set(flat_ids)): return 0.0
 
@@ -64,9 +57,11 @@ class GeneticOptimizer:
         if self.target == 0: return 0.0
         error_rel = abs(self.target - val_calc) / self.target
 
-        # Valorar mucho la precisión
         return 1.0 / (1.0 + error_rel)
 
+    # ============================================================
+    # 3. OPERADORES GENÉTICOS
+    # ============================================================
     def _get_available_ids(self, chromosome):
         used = set(rid for block in chromosome for rid in block)
         return list(set(self.all_ids) - used)
@@ -108,7 +103,6 @@ class GeneticOptimizer:
         return new_ind
 
     def _crossover(self, p1, p2):
-        # Implementación simple de punto de corte
         if not p1 or not p2: return p1
         cut = random.randint(0, len(p1))
         child = p1[:cut] + p2[cut:]
@@ -120,6 +114,9 @@ class GeneticOptimizer:
             if new_b: clean.append(new_b)
         return clean
 
+    # ============================================================
+    # 4. EJECUCIÓN DEL ALGORITMO
+    # ============================================================
     def run(self):
         """Devuelve candidatos listos para el Fuzzy."""
         if not self.all_ids: return []

@@ -1,14 +1,15 @@
 import os
 import sys
-# Imports corregidos según tu estructura de carpetas
+
 from components.Resistor import Resistor
 from components.Vision import VisionSystem
 from components.Inventory import Inventory
 from components.Genetic import GeneticOptimizer
 from components.Fuzzy import evaluar_solucion, clasificar_solucion
 
-
-# --- CLASE DE ESTILOS Y COLORES ---
+# ============================================================
+# 1. CLASE DE ESTILOS Y COLORES
+# ============================================================
 class C:
     RESET = "\033[0m"
     BOLD = "\033[1m"
@@ -22,16 +23,19 @@ class C:
 
 
 class SystemController:
+    # ============================================================
+    # 2. INICIALIZACIÓN Y SETUP
+    # ============================================================
     def __init__(self):
         print(f"{C.GREY}Iniciando módulos del sistema...{C.RESET}")
 
-        # 1. Base de datos en memoria
+        # Base de datos en memoria
         self.inventory = Inventory()
 
-        # 2. Sistema de visión artificial
+        # Sistema de visión artificial
         self.vision = VisionSystem()
 
-        # Carga automática de resistencias para pruebas (Genético)
+        # Carga automática de resistencias para pruebas
         self._cargar_banco_pruebas()
 
     def _cargar_banco_pruebas(self):
@@ -52,12 +56,11 @@ class SystemController:
                 )
 
         total = self.inventory.get_total_count()
-        print(
-            f"{C.BLUE}>> [DEBUG] ¡Carga completa! Tienes {C.BOLD}{total}{C.RESET}{C.BLUE} resistencias listas.{C.RESET}\n")
+        print(f"{C.BLUE}>> [DEBUG] ¡Carga completa! Tienes {C.BOLD}{total}{C.RESET}{C.BLUE} resistencias listas.{C.RESET}\n")
 
-    # =======================================================
-    # FLUJO 1: VISIÓN -> VALIDACIÓN -> INVENTARIO
-    # =======================================================
+    # ============================================================
+    # 3. FLUJO 1: VISIÓN Y CAPTURA
+    # ============================================================
     def flow_add_resistor(self):
         print(f"\n{C.CYAN}{C.BOLD}--- MODO ESCÁNER DE VISIÓN ---{C.RESET}")
 
@@ -106,7 +109,7 @@ class SystemController:
                 break
 
             elif choice == "2":
-                # --- NUEVA LÓGICA DE CORRECCIÓN POR COLORES ---
+                # Lógica de corrección manual por colores
                 self._print_color_reference_table()
 
                 print(f"\n{C.BOLD}Introduce los colores separados por espacio.{C.RESET}")
@@ -139,11 +142,11 @@ class SystemController:
             else:
                 print(f"{C.RED}Opción no válida.{C.RESET}")
 
-    # =======================================================
-    # NUEVOS MÉTODOS DE AYUDA (TABLA Y CÁLCULO)
-    # =======================================================
+    # ============================================================
+    # 4. HERRAMIENTAS DE ENTRADA MANUAL
+    # ============================================================
     def _print_color_reference_table(self):
-        """Muestra una 'chuleta' bonita de colores."""
+        """Muestra una 'chuleta' visual de colores."""
         print("\n" + f"{C.MAGENTA}" + "=" * 50)
         print(" TABLA DE REFERENCIA DE COLORES")
         print("=" * 50 + f"{C.RESET}")
@@ -159,11 +162,7 @@ class SystemController:
         print(f"{C.MAGENTA}" + "=" * 50 + f"{C.RESET}")
 
     def _calculate_manual_values(self, bands):
-        """
-        Calcula el valor óhmico desde una lista de strings de colores.
-        Replica la lógica de Vision.py pero para entrada manual.
-        """
-        # Mapas locales para no depender de instancias externas
+        """Calcula el valor óhmico desde una lista de strings de colores."""
         COLOR_DIGIT = {
             "negro": 0, "marron": 1, "rojo": 2, "naranja": 3, "amarillo": 4,
             "verde": 5, "azul": 6, "violeta": 7, "gris": 8, "blanco": 9
@@ -179,18 +178,15 @@ class SystemController:
         }
 
         try:
-            # 1. Separar Tolerancia
             tolerance = 20.0
             calc_bands = list(bands)
 
-            # Si la última banda es un color típico de tolerancia
             if calc_bands[-1] in TOLERANCE:
                 tolerance = TOLERANCE[calc_bands[-1]]
-                calc_bands.pop()  # La quitamos para calcular el valor
+                calc_bands.pop()
 
             if len(calc_bands) < 2: return 0.0, 0.0
 
-            # 2. Calcular Valor
             digit1 = COLOR_DIGIT.get(calc_bands[0], 0)
             digit2 = COLOR_DIGIT.get(calc_bands[1], 0)
 
@@ -204,9 +200,9 @@ class SystemController:
         except Exception:
             return 0.0, 0.0
 
-    # =======================================================
-    # FLUJO 2: CALCULAR OBJETIVO (GENÉTICO + FUZZY)
-    # =======================================================
+    # ============================================================
+    # 5. FLUJO 2: INTELIGENCIA ARTIFICIAL (SOLVER)
+    # ============================================================
     def flow_calculate_target(self):
         print(f"\n{C.CYAN}{C.BOLD}--- MODO SOLUCIONADOR DE CIRCUITOS (IA) ---{C.RESET}")
 
@@ -220,7 +216,7 @@ class SystemController:
             print(f"{C.RED}[!] Debes introducir un número.{C.RESET}")
             return
 
-        # CHEQUEO DE VIABILIDAD FÍSICA
+        # Chequeo de viabilidad física
         max_possible_ohms = sum(r.value for r in self.inventory.get_all())
         if target_ohms > max_possible_ohms:
             print(f"\n{C.RED}{C.BOLD}[!] IMPOSIBLE FÍSICAMENTE:{C.RESET}")
@@ -272,9 +268,9 @@ class SystemController:
                 f"   {C.CYAN}Detalles:{C.RESET}    Error: {err_color}{sol['error'] * 100:.2f}%{C.RESET} | Componentes: {sol['cantidad']}")
             print(f"{C.GREY}" + "-" * 60 + f"{C.RESET}")
 
-    # =======================================================
-    # UTILIDADES
-    # =======================================================
+    # ============================================================
+    # 6. UTILIDADES Y VISUALIZACIÓN
+    # ============================================================
     def flow_show_inventory(self):
         print(f"\n{C.CYAN}{C.BOLD}--- INVENTARIO ACTUAL ---{C.RESET}")
         items = self.inventory.get_all()
@@ -293,6 +289,7 @@ class SystemController:
             print(f"{C.CYAN}" + "-" * 60 + f"{C.RESET}")
 
     def _decode_chromosome_to_string(self, chromosome):
+        """Convierte [[0, 2], [5]] en texto ' (R0||R2) + R5 ' """
         blocks_str = []
         for block in chromosome:
             resistors = []
